@@ -6,6 +6,17 @@ input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""')
 [ -z "$cmd" ] && exit 0
 deny() { jq -n --arg r "Bash blocked (context guard): $1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
+# Inspect the actual command, not the silent shell setup in front of it.
+# Do this before recognizing file redirects: set -o does not write a file.
+# Leave environment dumps, option listings, tracing and unknown wrappers alone.
+cmd=$(printf '%s' "$cmd" | sed -E '
+  s/^[[:blank:]]+//
+  :again
+  s/(^|[;&|][[:blank:]]*)(if[[:blank:]]+)?set[[:blank:]]+([+-][eufE]+|[+-][eufE]*o[[:blank:]]+(pipefail|errexit|nounset))[[:blank:]]*([;&|]|$)/\1:\5/g
+  s/(^|[;&|][[:blank:]]*)env([[:blank:]]+-u[[:blank:]]+[[:alpha:]_][[:alnum:]_]*)+[[:blank:]]+(git|gh|npm|npx|pnpm|yarn|bun|true|false)([[:blank:]]|$)/\1\3\4/g
+  s/(^|[;&|][[:blank:]]*)(if[[:blank:]]+)?git[[:blank:]]+(show-ref[[:blank:]]+--verify[[:blank:]]+--quiet|diff[[:blank:]]+--quiet)([[:blank:]]+--)?([[:blank:]]+[[:alnum:]_./][[:alnum:]_./-]*)*[[:blank:]]*([;&|]|$)/\1:\6/g
+  t again
+')
 # Bounded if any stage limits output or it goes to a file.
 bounded_re='\|[[:space:]]*(head|tail|grep|wc|cut|jq|sort|uniq|awk|sed|python3?|node|tee|paste|tr|xargs|md5sum|sha256sum)([[:space:]]|$)|[^&2]>[[:space:]]*[^&[:space:]]|2>&1[[:space:]]*>|>/dev/null|--stat|--shortstat|--name-only|--name-status|-q[[:space:]]+['"'"'"]\.|--jq[[:space:]]|-o[[:space:]]+[^[:space:]-]|--output[[:space:]]'
 if printf '%s' "$cmd" | grep -Eq "$bounded_re"; then
@@ -18,15 +29,7 @@ if printf '%s' "$cmd" | grep -Eq "$bounded_re"; then
 fi
 # Unbounded: deny the known noisy families.
 noisy_re='(^|[;&|][[:space:]]*|\bthen[[:space:]]+|\bdo[[:space:]]+)(cat|less|more|bat)[[:space:]]|(^|[;&|][[:space:]]*)(npm|pnpm|yarn|npx|bun)[[:space:]]+(run|test|ci|install|i|build|lint|exec|vitest|jest|playwright|eslint|prettier|tsc)|(^|[;&|][[:space:]]*)(vitest|jest|playwright|eslint|tsc|cargo|pytest|mvn|gradle|make|docker|kubectl|journalctl|wrangler)[[:space:]]|git[[:space:]]+(diff|show|log[[:space:]].*-p|log[[:space:]].*--patch|commit|pull|push|merge|rebase|fetch[[:space:]]-v|blame)|gh[[:space:]]+(api|pr[[:space:]]+(diff|view|checks)|run[[:space:]]+view|issue[[:space:]]+view)|(^|[;&|][[:space:]]*)(curl|wget|http)[[:space:]]|(^|[;&|][[:space:]]*)(find|tree|ls[[:space:]]+-R|du[[:space:]]+-a|env|printenv|set)([[:space:]]|$)|(^|[;&|][[:space:]]*)(head|tail)[[:space:]]+-n?[[:space:]]*[0-9]{3,}'
-# A shell option does not print the environment. Normalize only complete,
-# silent options and supported env prefixes. Inspect the remaining commands
-# as usual, including a noisy command after a semicolon or an env prefix.
-checked=$(printf '%s' "$cmd" | sed -E '
-  s/(^|[;&|])[[:blank:]]*set[[:blank:]]+([+-][eufxE]+|[+-][eufxE]*o[[:blank:]]+(pipefail|errexit|nounset))[[:blank:]]*([;&|]|$)/\1:\4/g
-  s/(^|[;&|])[[:blank:]]*env([[:blank:]]+-u[[:blank:]]+[[:alpha:]_][[:alnum:]_]*)+[[:blank:]]+(git|gh|npm|npx|pnpm|yarn|bun|node|python3?|true|false)([[:blank:]]|$)/\1\3\4/g
-  s/(^|[;&|])[[:blank:]]*git[[:blank:]]+(show-ref[[:blank:]]+--verify[[:blank:]]+--quiet|diff[[:blank:]]+--quiet)([[:blank:]]|$)/\1:\3/g
-')
-if printf '%s' "$checked" | grep -Eq "$noisy_re"; then
+if printf '%s' "$cmd" | grep -Eq "$noisy_re"; then
   deny "this command can print unbounded output. Bound it: '| head -n 40', '| tail -n 20', '| grep -c', 'git diff --stat', 'gh api … --jq', 'curl -s … | jq -c', or redirect to a file and read a slice. For tests/builds: '2>&1 | tail -n 15'."
 fi
 # cat/sed/awk of a big file with no pipe: check every path-like token.

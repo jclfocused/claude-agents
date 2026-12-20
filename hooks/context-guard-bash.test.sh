@@ -29,4 +29,17 @@ check deny 'git diff --check'
 check deny 'git show HEAD'
 check deny 'set -e; tail -n 500 file'
 check allow 'env -u NODE_ENV npm run build 2>&1 | tail -n 15'
+check deny 'set -o pipefail; npm test'
+check deny 'set -x; echo hello'
+check deny 'env -u NODE_ENV node --test'
+check deny $'set -eo pipefail\n  npm test'
+check deny 'set -e; git diff --quiet; npm run build'
+check allow 'set -e; set -u; head -n 2 result'
+check allow 'git diff --quiet; git diff --quiet'
+check allow 'if git diff --quiet; then printf clean; fi'
+large=$(mktemp --suffix=.json)
+trap 'unlink "$large"' EXIT
+truncate -s 41000 "$large"
+check allow "git diff --quiet -- $large"
+check deny "git diff --quiet -- $large; cat $large"
 printf 'Output guard checks passed\n'
