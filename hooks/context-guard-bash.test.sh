@@ -37,9 +37,25 @@ check deny 'set -e; git diff --quiet; npm run build'
 check allow 'set -e; set -u; head -n 2 result'
 check allow 'git diff --quiet; git diff --quiet'
 check allow 'if git diff --quiet; then printf clean; fi'
-large=$(mktemp --suffix=.json)
+check allow 'set +x; printf ok'
+check allow 'set -e -o pipefail; printf ok'
+check allow 'set -e -u -o pipefail; git diff --quiet HEAD~1 HEAD'
+check deny 'set -o xtrace; npm test'
+check deny 'set -e -o pipefail; npm test'
+check deny 'set +x; npm test'
+check deny 'if git diff --quiet; then npm test; fi'
+check deny 'if git diff --quiet; then printf safe; else npm run build; fi'
+check deny 'git diff --quiet HEAD^ HEAD; npm test'
+check deny 'env -u NODE_ENV npm --prefix app run build'
+check allow 'env -u NODE_ENV npm --prefix app run build 2>&1 | tail -n 15'
+large=$(mktemp --suffix='.json' '/tmp/guard large.XXXXXXXX')
 trap 'unlink "$large"' EXIT
 truncate -s 41000 "$large"
-check allow "git diff --quiet -- $large"
-check deny "git diff --quiet -- $large; cat $large"
+check allow "git diff --quiet -- \"$large\""
+check allow "git diff --quiet -- '$large'"
+check deny "git diff --quiet -- \"$large\"; npm test"
+check allow 'git diff --quiet HEAD~1 HEAD'
+check deny "git diff --quiet -- '$large'; cat '$large'"
+check deny "cat \"$large\""
+check allow "cat \"$large\" | head -n 4"
 printf 'Output guard checks passed\n'
