@@ -18,7 +18,15 @@ if printf '%s' "$cmd" | grep -Eq "$bounded_re"; then
 fi
 # Unbounded: deny the known noisy families.
 noisy_re='(^|[;&|][[:space:]]*|\bthen[[:space:]]+|\bdo[[:space:]]+)(cat|less|more|bat)[[:space:]]|(^|[;&|][[:space:]]*)(npm|pnpm|yarn|npx|bun)[[:space:]]+(run|test|ci|install|i|build|lint|exec|vitest|jest|playwright|eslint|prettier|tsc)|(^|[;&|][[:space:]]*)(vitest|jest|playwright|eslint|tsc|cargo|pytest|mvn|gradle|make|docker|kubectl|journalctl|wrangler)[[:space:]]|git[[:space:]]+(diff|show|log[[:space:]].*-p|log[[:space:]].*--patch|commit|pull|push|merge|rebase|fetch[[:space:]]-v|blame)|gh[[:space:]]+(api|pr[[:space:]]+(diff|view|checks)|run[[:space:]]+view|issue[[:space:]]+view)|(^|[;&|][[:space:]]*)(curl|wget|http)[[:space:]]|(^|[;&|][[:space:]]*)(find|tree|ls[[:space:]]+-R|du[[:space:]]+-a|env|printenv|set)([[:space:]]|$)|(^|[;&|][[:space:]]*)(head|tail)[[:space:]]+-n?[[:space:]]*[0-9]{3,}'
-if printf '%s' "$cmd" | grep -Eq "$noisy_re"; then
+# A shell option does not print the environment. Normalize only complete,
+# silent options and supported env prefixes. Inspect the remaining commands
+# as usual, including a noisy command after a semicolon or an env prefix.
+checked=$(printf '%s' "$cmd" | sed -E '
+  s/(^|[;&|])[[:blank:]]*set[[:blank:]]+([+-][eufxE]+|[+-][eufxE]*o[[:blank:]]+(pipefail|errexit|nounset))[[:blank:]]*([;&|]|$)/\1:\4/g
+  s/(^|[;&|])[[:blank:]]*env([[:blank:]]+-u[[:blank:]]+[[:alpha:]_][[:alnum:]_]*)+[[:blank:]]+(git|gh|npm|npx|pnpm|yarn|bun|node|python3?|true|false)([[:blank:]]|$)/\1\3\4/g
+  s/(^|[;&|])[[:blank:]]*git[[:blank:]]+(show-ref[[:blank:]]+--verify[[:blank:]]+--quiet|diff[[:blank:]]+--quiet)([[:blank:]]|$)/\1:\3/g
+')
+if printf '%s' "$checked" | grep -Eq "$noisy_re"; then
   deny "this command can print unbounded output. Bound it: '| head -n 40', '| tail -n 20', '| grep -c', 'git diff --stat', 'gh api … --jq', 'curl -s … | jq -c', or redirect to a file and read a slice. For tests/builds: '2>&1 | tail -n 15'."
 fi
 # cat/sed/awk of a big file with no pipe: check every path-like token.
