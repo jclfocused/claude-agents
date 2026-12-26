@@ -29,4 +29,6 @@ input=$(cat)
 # LFOS loop guard (symmetric with session-index.sh): a memory-pipeline session
 # (distill.sh exports LFOS_MEM_RUNNER=1) must not trigger a state.md refresh.
 [ "${LFOS_MEM_RUNNER:-}" = "1" ] || lfos_emit precompact-reminder "$input"
+# Session monitor: the overlay shows "Compacting" from here, for Claude Code and Codex (both run this hook).
+printf '%s' "$input" | curl -s --max-time 2 --unix-socket /run/user/1000/sessiond-hooks.sock -X POST -H 'content-type: application/json' --data-binary @- http://sessiond/hook >/dev/null 2>&1
 exit 0
